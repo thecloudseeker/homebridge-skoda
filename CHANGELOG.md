@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0-beta.2
+
+- **Fixed (Matter):** the Toggle command on the charging outlet failed; some controllers and bound switches send it instead of on and off. It now starts or stops charging, depending on what the vehicle reports.
+- **Fixed (Matter):** after renaming the vehicle in the config, its Matter devices kept the old name. They are now renamed on the next start.
+- **Fixed:** a new vehicle could be added to HomeKit after an update without vehicle data, for example during a MyŠkoda outage. Its services then appeared while the Home app might be pairing it, with generic names such as "Contact Sensor 2". A new vehicle is now added after the first update with vehicle data.
+- **Fixed:** a very large `Retry-After` or `RateLimit-Reset` from the API made the plugin poll in a loop, because Node fires timers longer than about 24.8 days right away. Waits from these headers are now limited to one hour, the API's rate limit window.
+- **Fixed:** a temperature set in HomeKit while the air conditioning was off could hide the vehicle's own target until a restart, for example after a change in the MyŠkoda app or with a vehicle that reports in Fahrenheit. A newer target from the vehicle now wins, and after a failed restart HomeKit shows the vehicle's target again.
+- **Fixed:** with a four-digit S-PIN such as `2026`, the log replaced that number in dates and times with `***`. The S-PIN is now only hidden where it stands alone.
+- **Fixed:** an invalid vehicle entry left in the config made a valid entry with the same VIN count as configured twice, and the vehicle was not updated. The valid entry now wins.
+- **Fixed:** a response without vehicle data did not reset the failure count, so the next failure waited longer than needed.
+
 ## 0.6.0-beta.1
 
 - **Matter (beta):** with Homebridge 2 and Matter enabled for the bridge, the new setting `matter` (off by default) also publishes the vehicle over Matter, for example for Google Home, Alexa or SmartThings. This first beta covers the contact sensors and charging as an outlet that starts and stops charging; each is a device of its own. While the data is stale, the devices show as unreachable and commands are refused. Turning the setting off removes the devices from Matter on the next start. In Apple Home you do not need it.

@@ -172,6 +172,28 @@ describe("VehicleController polling", () => {
     controller.stop();
   });
 
+  it("waits at most an hour after a huge Retry-After", async () => {
+    const fetch = routedFetch([
+      mockResponse({ body: loadFixture("enyaq") }),
+      mockResponse({
+        status: 429,
+        headers: { "Retry-After": "99999999" },
+        body: problem(429, "rate-limit-exceeded"),
+      }),
+    ]);
+    const { controller } = setup(fetch);
+    controller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    // No busy loop from a timer overflow, and the next poll after an hour.
+    await vi.advanceTimersByTimeAsync(59 * MINUTE);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(2 * MINUTE);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    controller.stop();
+  });
+
   it("logs an expired key once and retries hourly", async () => {
     const expired = () =>
       mockResponse({ status: 401, body: problem(401, "api-key-expired") });
@@ -293,6 +315,24 @@ describe("VehicleController during an outage", () => {
     expect(log.info).toHaveBeenCalledWith(
       "Connection to the MyŠkoda API restored",
     );
+    controller.stop();
+  });
+
+  it("does not let an empty response add to the backoff", async () => {
+    const fetch = routedFetch([
+      new TypeError("fetch failed"),
+      outageResponse(),
+      new TypeError("fetch failed"),
+    ]);
+    const { controller } = setup(fetch);
+    controller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    // The empty response worked, so the second failure counts as the first again: 5 min, not 10.
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(fetch).toHaveBeenCalledTimes(4);
     controller.stop();
   });
 

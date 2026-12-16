@@ -126,6 +126,69 @@ describe("SkodaPlatform", () => {
     shutdown();
   });
 
+  it("waits with publishing while the API returns no vehicle data", async () => {
+    const outage = {
+      vehicle: {},
+      errors: [{ type: "VEHICLE_STATUS_UNAVAILABLE" }],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(mockResponse({ body: outage }))
+        .mockResolvedValue(
+          mockResponse({ body: loadFixture("gasoline-live") }),
+        ),
+    );
+    const { api, register, launch, shutdown } = fakeApi();
+    new SkodaPlatform(fakeLog(), config, api);
+    launch();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(register).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(register).toHaveBeenCalledOnce();
+    shutdown();
+  });
+
+  it("prefers a valid entry over an invalid one with the same VIN", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(mockResponse({ body: loadFixture("gasoline-live") })),
+      ),
+    );
+    const { api, launch, shutdown } = fakeApi();
+    const log = fakeLog();
+    const platform = new SkodaPlatform(
+      log,
+      {
+        ...config,
+        vehicles: [
+          { name: "Octi", vin: TEST_VIN, token: "" },
+          { name: "Octi", vin: TEST_VIN, token: TEST_TOKEN },
+        ],
+      },
+      api,
+    );
+    const uuid = hap.uuid.generate(
+      `@thecloudseeker/homebridge-skoda:${TEST_VIN}`,
+    );
+    platform.configureAccessory(
+      new hapNodejs.Accessory("Octi", uuid) as unknown as PlatformAccessory,
+    );
+    launch();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalled();
+    expect(log.error).not.toHaveBeenCalledWith(
+      expect.stringContaining("configured twice"),
+    );
+    expect(log.warn).not.toHaveBeenCalledWith(
+      expect.stringContaining("Keeping vehicle"),
+    );
+    shutdown();
+  });
+
   it("keeps a cached vehicle whose entry is invalid, without polling", async () => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
@@ -270,6 +333,7 @@ function fakeMatterApi() {
     },
     registerPlatformAccessories: vi.fn(() => Promise.resolve()),
     unregisterPlatformAccessories: vi.fn(() => Promise.resolve()),
+    updatePlatformAccessories: vi.fn(() => Promise.resolve()),
     updateAccessoryState: vi.fn(() => Promise.resolve()),
   };
 }

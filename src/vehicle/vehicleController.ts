@@ -22,6 +22,12 @@ import {
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const MAX_BACKOFF_MS = 30 * MINUTE;
+/**
+ * Longest wait before the next poll. Node fires a timer above 2^31-1 ms (about 24.8 days) after
+ * 1 ms, which would turn a huge `Retry-After` into a busy loop; after a day the plugin just asks
+ * again.
+ */
+const MAX_DELAY_MS = 24 * 60 * MINUTE;
 /** 401/403/404 do not fix themselves; 401 and 403 cost no quota, so retrying hourly is free. */
 const CONFIG_ERROR_RETRY_MS = HOUR;
 /** Data counts as stale after this many missed polling intervals. */
@@ -190,7 +196,7 @@ export class VehicleController {
       () => {
         void this.poll();
       },
-      Math.max(0, delayMs),
+      Math.min(Math.max(0, delayMs), MAX_DELAY_MS),
     );
     this.pollTimer.unref();
   }
@@ -212,6 +218,7 @@ export class VehicleController {
       const notices = (response.errors ?? []).map((error) => error.type);
       if (!hasVehicleData(response)) {
         // The request worked, so no backoff, but the data does not count as fresh.
+        this.failures = 0;
         this.logOnce("no-data", () => {
           this.options.log.warn(
             "The MyŠkoda API returned no vehicle data (every part is temporarily unavailable); keeping the last values",

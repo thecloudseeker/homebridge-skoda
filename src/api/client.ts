@@ -194,7 +194,7 @@ function readRateLimitHeaders(headers: Headers): RateLimitHeaders {
   return {
     limit: parseInteger(headers.get("RateLimit-Limit")),
     remaining: parseInteger(headers.get("RateLimit-Remaining")),
-    resetSeconds: parseInteger(headers.get("RateLimit-Reset")),
+    resetSeconds: capWait(parseInteger(headers.get("RateLimit-Reset"))),
   };
 }
 
@@ -213,6 +213,12 @@ async function readProblem(
   }
 }
 
+/**
+ * Upper bound for `Retry-After` and `RateLimit-Reset`: the API's rate limit window is one hour,
+ * so a longer wait can only be a wrong header and would block the plugin for that long.
+ */
+const MAX_WAIT_SECONDS = 60 * 60;
+
 function parseInteger(value: string | null): number | undefined {
   if (value === null || value.trim() === "") {
     return undefined;
@@ -228,12 +234,16 @@ export function parseRetryAfter(
 ): number | undefined {
   const seconds = parseInteger(value);
   if (seconds !== undefined) {
-    return Math.max(0, seconds);
+    return capWait(seconds);
   }
   const date = parseDate(value);
-  return date
-    ? Math.max(0, Math.ceil((date.getTime() - now) / 1000))
-    : undefined;
+  return date ? capWait(Math.ceil((date.getTime() - now) / 1000)) : undefined;
+}
+
+function capWait(seconds: number | undefined): number | undefined {
+  return seconds === undefined
+    ? undefined
+    : Math.min(Math.max(0, seconds), MAX_WAIT_SECONDS);
 }
 
 function parseDate(value: string | null): Date | undefined {

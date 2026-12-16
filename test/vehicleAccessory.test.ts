@@ -853,6 +853,34 @@ describe("VehicleAccessory", () => {
     controller.stop();
   });
 
+  it("shows a temperature set in the MyŠkoda app over one kept from HomeKit", async () => {
+    const changed = loadFixture("enyaq");
+    changed.vehicle.airConditioning!.targetTemperature = {
+      value: 23,
+      unit: "CELSIUS",
+    };
+    const { accessory, controller } = setup([
+      mockResponse({ body: loadFixture("enyaq") }),
+      mockResponse({ body: loadFixture("enyaq") }),
+      mockResponse({ body: changed }),
+    ]);
+    controller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const threshold = accessory
+      .getServiceById(Service.HeaterCooler, "climate")!
+      .getCharacteristic(Characteristic.HeatingThresholdTemperature);
+
+    // Off: 20 °C is kept for the next start, also while the vehicle still reports 21.5 °C.
+    await threshold.handleSetRequest(20);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(threshold.value).toBe(20);
+
+    // The vehicle now reports 23 °C, set elsewhere: that one is newer.
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(threshold.value).toBe(23);
+    controller.stop();
+  });
+
   it("drops a waiting temperature change when Homebridge shuts down", async () => {
     const { accessory, controller, commands } = runningClimate();
     controller.start();

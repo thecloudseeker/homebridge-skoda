@@ -39,6 +39,7 @@ export interface MatterBridgeApi<D = unknown> {
     platform: string,
     accessories: MatterDevice<D>[],
   ) => Promise<void>;
+  updatePlatformAccessories: (accessories: MatterDevice<D>[]) => Promise<void>;
   updateAccessoryState: (
     uuid: string,
     cluster: string,

@@ -291,6 +291,14 @@ describe("parseRetryAfter", () => {
       ),
     ).toBe(120);
     expect(parseRetryAfter(null)).toBeUndefined();
+    // A wait longer than the one-hour rate limit window can only be a wrong header.
+    expect(parseRetryAfter("99999999")).toBe(3600);
+    expect(
+      parseRetryAfter(
+        "Fri, 31 Dec 2100 00:00:00 GMT",
+        Date.parse("2026-10-31T12:00:00Z"),
+      ),
+    ).toBe(3600);
     expect(parseRetryAfter("soon")).toBeUndefined();
   });
 });

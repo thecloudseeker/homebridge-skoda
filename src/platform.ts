@@ -86,13 +86,25 @@ export class SkodaPlatform implements DynamicPlatformPlugin {
     }
 
     const activeUuids = new Set<string>();
-    rawVehicles.forEach((raw, index) => {
-      const result = parseVehicleConfig(raw, index);
+    const invalid: { raw: unknown; index: number }[] = [];
+    const entries = rawVehicles.map((raw, index) => ({
+      raw,
+      index,
+      result: parseVehicleConfig(raw, index),
+    }));
+    // Valid entries first, so one that is being fixed wins over an invalid leftover of the same
+    // VIN instead of being skipped as configured twice.
+    for (const { raw, index, result } of entries) {
+      if (result.ok) {
+        continue;
+      }
+      for (const error of result.errors) {
+        this.log.error(`Skipping vehicle: ${error}`);
+      }
+      invalid.push({ raw, index });
+    }
+    entries.forEach(({ index, result }) => {
       if (!result.ok) {
-        for (const error of result.errors) {
-          this.log.error(`Skipping vehicle: ${error}`);
-        }
-        this.keepCachedVehicle(raw, index, activeUuids);
         return;
       }
       const { settings } = result;
@@ -114,6 +126,9 @@ export class SkodaPlatform implements DynamicPlatformPlugin {
       }
       this.setUpVehicle(settings, uuid, log);
     });
+    for (const { raw, index } of invalid) {
+      this.keepCachedVehicle(raw, index, activeUuids);
+    }
 
     for (const [uuid, accessory] of this.cachedAccessories) {
       if (!activeUuids.has(uuid)) {
@@ -245,7 +260,12 @@ export class SkodaPlatform implements DynamicPlatformPlugin {
         controller,
         settings,
         log,
-        cached: new Set(this.cachedMatterAccessories.keys()),
+        cached: new Map(
+          [...this.cachedMatterAccessories.values()].map((accessory) => [
+            accessory.UUID,
+            accessory.displayName,
+          ]),
+        ),
       });
       for (const matterUuid of matterVehicle.claimed) {
         this.claimedMatterUuids.add(matterUuid);
@@ -257,7 +277,10 @@ export class SkodaPlatform implements DynamicPlatformPlugin {
       // after publishing change the accessory while the Home app may be pairing it, and the Home
       // app then replaces the service names with generic ones ("Contact Sensor 2").
       const unsubscribe = controller.onUpdate((snapshot) => {
-        if (!snapshot) {
+        // Only an update with vehicle data creates the services. An empty response during an
+        // outage would publish the vehicle without them, and the Home app then names services
+        // added later generically ("Contact Sensor 2").
+        if (!snapshot || controller.isStale()) {
           return;
         }
         unsubscribe();

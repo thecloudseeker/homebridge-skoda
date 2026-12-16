@@ -31,6 +31,8 @@ export class ClimateBinding extends ServiceBinding {
 
   /** Temperature chosen in HomeKit that the vehicle has not confirmed yet. */
   private pendingCelsius: number | undefined;
+  /** What the vehicle reported when the pending temperature was set. */
+  private pendingBaseline: number | undefined;
 
   private readonly applyTemperature = debounce(
     SLIDER_DEBOUNCE_MS,
@@ -96,6 +98,9 @@ export class ClimateBinding extends ServiceBinding {
       this.assertCanSend();
       const celsius = clampTemperature(Number(value));
       this.pendingCelsius = celsius;
+      this.pendingBaseline = this.reportedCelsius(
+        this.ctx.controller.snapshot?.vehicle,
+      );
       setTimeout(() => {
         this.showTemperature(celsius);
       }, 100).unref();
@@ -124,22 +129,30 @@ export class ClimateBinding extends ServiceBinding {
       };
       this.set(CurrentHeaterCoolerState, states[values.mode]);
     }
+    // The pending temperature ends once the vehicle reports it, and also when the vehicle
+    // reports a different target than before, e.g. set in the MyŠkoda app: that one is newer.
+    const reported = this.reportedCelsius(vehicle);
     if (
       this.pendingCelsius !== undefined &&
-      values.targetCelsius === this.pendingCelsius
+      reported !== undefined &&
+      (reported === this.pendingCelsius || reported !== this.pendingBaseline)
     ) {
       this.pendingCelsius = undefined;
     }
     this.showTemperature(this.targetCelsius(vehicle));
   }
 
-  private targetCelsius(vehicle: Vehicle | undefined): number {
+  /** The vehicle's target in HomeKit's range and steps, so it compares with a value from HomeKit. */
+  private reportedCelsius(vehicle: Vehicle | undefined): number | undefined {
     const reported = vehicle ? climateValues(vehicle).targetCelsius : undefined;
+    return reported === undefined ? undefined : clampTemperature(reported);
+  }
+
+  private targetCelsius(vehicle: Vehicle | undefined): number {
     return (
       this.pendingCelsius ??
-      (reported === undefined
-        ? this.ctx.settings.climateTemperature
-        : clampTemperature(reported))
+      this.reportedCelsius(vehicle) ??
+      this.ctx.settings.climateTemperature
     );
   }
 
@@ -214,6 +227,8 @@ export class ClimateBinding extends ServiceBinding {
       }
       await this.start();
     } catch {
+      // The vehicle keeps its own target; HomeKit shows that one again.
+      this.pendingCelsius = undefined;
       this.rerender();
     }
   }

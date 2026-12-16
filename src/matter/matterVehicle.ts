@@ -90,8 +90,8 @@ export interface MatterVehicleContext {
   controller: VehicleController;
   settings: VehicleSettings;
   log: Logger;
-  /** UUIDs of the Matter devices restored from Homebridge's cache. */
-  cached: ReadonlySet<string>;
+  /** The Matter devices restored from Homebridge's cache, by UUID, with their cached names. */
+  cached: ReadonlyMap<string, string>;
 }
 
 /**
@@ -119,11 +119,44 @@ export class MatterVehicle {
     );
     this.claimed = new Set(restore.map((fn) => this.uuid(fn)));
     this.register(restore, ctx.controller.snapshot);
+    this.rename(restore);
     // Unreachable until the first update, as HomeKit shows "No Response" until then.
     this.push(ctx.controller.snapshot);
     ctx.controller.onUpdate((snapshot) => {
       this.sync(snapshot);
     });
+  }
+
+  /**
+   * Homebridge keeps the cached endpoint of a restored device, and with it the old name. After the
+   * vehicle was renamed in the config, the new name is sent and saved to the cache.
+   */
+  private rename(restored: readonly MatterFunction[]): void {
+    const renamed = restored.flatMap((fn) => {
+      const accessory = this.registered.get(fn.id);
+      const cachedName = this.ctx.cached.get(this.uuid(fn));
+      return accessory && cachedName !== accessory.displayName
+        ? [{ fn, accessory, cachedName }]
+        : [];
+    });
+    if (renamed.length === 0) {
+      return;
+    }
+    this.enqueue(async () => {
+      await this.ctx.matter.updatePlatformAccessories(
+        renamed.map(({ accessory }) => accessory),
+      );
+      for (const { fn, accessory, cachedName } of renamed) {
+        await this.ctx.matter.updateAccessoryState(
+          accessory.UUID,
+          "bridgedDeviceBasicInformation",
+          { nodeLabel: accessory.displayName },
+        );
+        this.ctx.log.info(
+          `Renamed "${cachedName ?? fn.name}" to "${accessory.displayName}" in Matter`,
+        );
+      }
+    }, "rename devices in Matter");
   }
 
   private uuid(fn: MatterFunction): string {
@@ -246,6 +279,14 @@ export class MatterVehicle {
         onOff: {
           on: () => this.run(fn, on, { onOff: true }),
           off: () => this.run(fn, off, { onOff: false }),
+          // Controllers and bound switches may send Toggle; it follows what the vehicle reports.
+          toggle: () => {
+            const vehicle = this.ctx.controller.snapshot?.vehicle;
+            const isOn = vehicle ? fn.state(vehicle)?.onOff === true : false;
+            return isOn
+              ? this.run(fn, off, { onOff: false })
+              : this.run(fn, on, { onOff: true });
+          },
         },
       };
     }

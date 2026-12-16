@@ -281,6 +281,13 @@ describe("redaction", () => {
     );
   });
 
+  it("removes a short S-PIN only where it stands alone", () => {
+    expect(
+      redact("expires 2026-12-20T10:20:26Z, S-PIN 2026 rejected", ["2026"]),
+    ).toBe("expires 2026-12-20T10:20:26Z, S-PIN *** rejected");
+    expect(redact('{"spin":"2026"}', ["2026"])).toBe('{"spin":"***"}');
+  });
+
   it("prefixes and scrubs vehicle log messages", () => {
     const log = {
       debug: vi.fn(),

@@ -4,7 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SkodaApiClient } from "../src/api/client.js";
 import { RateBudget } from "../src/api/rateBudget.js";
 import { parseVehicleConfig, type VehicleSettings } from "../src/config.js";
-import { MatterVehicle, matterUuids } from "../src/matter/matterVehicle.js";
+import {
+  MATTER_FUNCTIONS,
+  MatterVehicle,
+  matterUuids,
+} from "../src/matter/matterVehicle.js";
 import type { MatterBridgeApi, MatterDevice } from "../src/matter/types.js";
 import { VehicleController } from "../src/vehicle/vehicleController.js";
 import {
@@ -53,6 +57,7 @@ function fakeMatter() {
         return Promise.resolve();
       },
     ),
+    updatePlatformAccessories: vi.fn(() => Promise.resolve()),
     updateAccessoryState: vi.fn(
       (uuid: string, cluster: string, attributes: unknown) => {
         const name = registered.get(uuid)?.displayName ?? uuid;
@@ -67,11 +72,23 @@ function fakeMatter() {
     );
   return {
     matter: matter as unknown as MatterBridgeApi,
+    mocks: matter,
     registered,
     updates,
     byName,
     names: () => [...registered.values()].map((a) => a.displayName).sort(),
   };
+}
+
+/** Every Matter device of the vehicle as restored from the cache, named after `vehicleName`. */
+function cachedDevices(vehicleName = "Enyaq") {
+  const uuids = matterUuids(fakeMatter().matter, TEST_VIN);
+  return new Map(
+    MATTER_FUNCTIONS.map((fn, index) => [
+      uuids[index]!,
+      `${vehicleName} ${fn.name}`,
+    ]),
+  );
 }
 
 function settingsFor(overrides: Record<string, unknown> = {}): VehicleSettings {
@@ -87,7 +104,7 @@ function settingsFor(overrides: Record<string, unknown> = {}): VehicleSettings {
 
 function setup({
   responses = [] as Response[],
-  cached = new Set<string>(),
+  cached = new Map<string, string>(),
   settings = settingsFor(),
 } = {}) {
   const queue = [...responses];
@@ -228,7 +245,7 @@ describe("MatterVehicle", () => {
 
   it("refuses commands while the data is stale", async () => {
     const { controller, fetch, byName, vehicle } = setup({
-      cached: new Set(matterUuids(fakeMatter().matter, TEST_VIN)),
+      cached: cachedDevices(),
       responses: [mockResponse({ status: 500 })],
     });
     // Only functions turned on are claimed; lights, window heating and plug lock are off by default.
@@ -245,7 +262,7 @@ describe("MatterVehicle", () => {
 
   it("registers cached devices right away, unreachable until the first update", async () => {
     const { controller, names, updates } = setup({
-      cached: new Set(matterUuids(fakeMatter().matter, TEST_VIN)),
+      cached: cachedDevices(),
     });
     await vi.advanceTimersByTimeAsync(0);
     // Every function except those turned off by default (lights, window heating, plug lock).
@@ -269,6 +286,45 @@ describe("MatterVehicle", () => {
     await vi.advanceTimersByTimeAsync(5 * MINUTE);
     expect(names()).not.toContain("Enyaq Sunroof");
     controller.stop();
+  });
+
+  it("follows the vehicle on Toggle", async () => {
+    const { controller, fetch, byName } = setup();
+    controller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const handlers = byName("Enyaq Charging")?.handlers?.onOff as {
+      toggle: () => Promise<void>;
+    };
+    // The fixture is charging, so Toggle stops it, and the next Toggle starts it again.
+    const lastUrl = () => {
+      const url = fetch.mock.calls.at(-1)?.[0];
+      return url instanceof URL ? url.href : url;
+    };
+    await handlers.toggle();
+    expect(lastUrl()).toContain("/charging/stop");
+    await handlers.toggle();
+    expect(lastUrl()).toContain("/charging/start");
+    controller.stop();
+  });
+
+  it("renames cached devices after the vehicle was renamed", async () => {
+    const { mocks, updates, log } = setup({ cached: cachedDevices("Octi") });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.updatePlatformAccessories).toHaveBeenCalledOnce();
+    expect(updates).toContainEqual({
+      name: "Enyaq Doors",
+      cluster: "bridgedDeviceBasicInformation",
+      attributes: { nodeLabel: "Enyaq Doors" },
+    });
+    expect(log.info).toHaveBeenCalledWith(
+      'Renamed "Octi Doors" to "Enyaq Doors" in Matter',
+    );
+  });
+
+  it("does not rename cached devices that kept their name", async () => {
+    const { mocks } = setup({ cached: cachedDevices() });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.updatePlatformAccessories).not.toHaveBeenCalled();
   });
 
   it("does not add functions that are turned off", async () => {
