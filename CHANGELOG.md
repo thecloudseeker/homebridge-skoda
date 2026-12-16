@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0-beta.3
+
+- **Fixed:** since 0.6.0-beta.2 the log could show the S-PIN in clear text when a `:` or `-` stood next to it, for example `spin:1234` or `1:1234`. It is now hidden wherever no letter or digit touches it. The only exception is the year of a timestamp, so an S-PIN such as `2026` does not hide dates.
+- **Fixed:** if the data turned stale during the 10 s pause of an air conditioning restart, the start was blocked: the air conditioning stayed off and the new temperature was lost. The restart now always finishes.
+- **Fixed (Matter):** the Matter devices of a vehicle whose config entry is invalid dropped off the bridge. They now stay, show as unreachable and refuse commands until the entry is fixed, as in HomeKit.
+- The key expiry warning says "in 1 day" or "in 3 days" instead of "day(s)". The README mentions the one-hour limit for `Retry-After` and lists the log messages for an outage, for blocked commands and for a bridge without Matter.
+
 ## 0.6.0-beta.2
 
 - **Fixed (Matter):** the Toggle command on the charging outlet failed; some controllers and bound switches send it instead of on and off. It now starts or stops charging, depending on what the vehicle reports.

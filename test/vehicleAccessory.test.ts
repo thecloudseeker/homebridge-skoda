@@ -949,6 +949,51 @@ describe("VehicleAccessory", () => {
     controller.stop();
   });
 
+  it("finishes a restart when the data turns stale during the pause", async () => {
+    let polls = 0;
+    const { accessory, controller, fetch } = setup([]);
+    fetch.mockImplementation((_url, init) => {
+      if (init?.method !== "GET") {
+        return Promise.resolve(mockResponse({ status: 202 }));
+      }
+      if (polls++ > 0) {
+        return Promise.resolve(
+          mockResponse({ status: 503, body: problem(503) }),
+        );
+      }
+      const running = loadFixture("enyaq");
+      running.vehicle.airConditioning!.state = "HEATING";
+      return Promise.resolve(mockResponse({ body: running }));
+    });
+    controller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const threshold = accessory
+      .getServiceById(Service.HeaterCooler, "climate")!
+      .getCharacteristic(Characteristic.HeatingThresholdTemperature);
+
+    // The stop goes out 3 s later with fresh data; the data turns stale during the 10 s pause.
+    await vi.advanceTimersByTimeAsync(15 * 60_000 - 5000);
+    await threshold.handleSetRequest(23);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(controller.isStale()).toBe(true);
+    const posts = fetch.mock.calls
+      .filter(([, init]) => init?.method === "POST")
+      .map(([url, init]) => ({
+        path: (url as string).replace(/^.*\/air-conditioning/, ""),
+        body: init?.body ? (JSON.parse(init.body as string) as object) : {},
+      }));
+    expect(posts).toEqual([
+      { path: "/stop", body: {} },
+      {
+        path: "/start",
+        body: expect.objectContaining({
+          targetTemperature: { value: 23, unit: "CELSIUS" },
+        }) as object,
+      },
+    ]);
+    controller.stop();
+  });
+
   it("only uses names that HomeKit accepts", async () => {
     // HAP-NodeJS's rule (util/checkName): start and end with a letter or digit, and only some
     // punctuation in between. A name like "Charge Limit 80 %" may stop the Home app from adding

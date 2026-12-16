@@ -281,7 +281,7 @@
         "title": "Matter (beta)",
         "type": "boolean",
         "default": false,
-        "description": "Also publish the vehicle over Matter, for example for Google Home, Alexa or SmartThings: the contact sensors and charging for now. Needs Homebridge 2 with Matter enabled for this bridge. In Apple Home you do not need it; pairing both shows the vehicle twice."
+        "description": "Also publish the vehicles over Matter, e.g. for Google Home or Alexa. So far the contact sensors and charging. Needs Homebridge 2 with Matter on for this bridge. Not needed in Apple Home: pairing both shows each vehicle twice."
       }
     }
   },

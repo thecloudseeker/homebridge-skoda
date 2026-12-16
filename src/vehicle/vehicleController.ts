@@ -182,7 +182,7 @@ export class VehicleController {
     this.keyExpiryWarnedAt = now;
     const days = Math.max(0, Math.floor(remainingMs / (24 * HOUR)));
     this.options.log.warn(
-      `The API key expires on ${expiresAt.toISOString()} (in ${days} day(s)). ` +
+      `The API key expires on ${expiresAt.toISOString()} (in ${days === 1 ? "1 day" : `${days} days`}). ` +
         "Renew it in the MyŠkoda app under Profile > Smart Home (https://go.skoda.eu/api-keys).",
     );
   }

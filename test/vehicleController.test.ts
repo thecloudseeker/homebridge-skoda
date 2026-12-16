@@ -566,7 +566,7 @@ describe("VehicleController key expiry", () => {
     );
     expect(log.warn).toHaveBeenCalledTimes(1);
     expect(log.warn.mock.calls[0]?.[0]).toContain("The API key expires on");
-    expect(log.warn.mock.calls[0]?.[0]).toContain("in 3 day(s)");
+    expect(log.warn.mock.calls[0]?.[0]).toContain("in 3 days");
     controller.noteKeyExpiry(
       new Date(now + 3 * 24 * 60 * MINUTE),
       now + 24 * 60 * MINUTE,

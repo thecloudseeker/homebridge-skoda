@@ -1,5 +1,4 @@
 import type { CharacteristicValue, Service } from "homebridge";
-import type { SkodaApiClient } from "../../api/client.js";
 import type { Vehicle } from "../../api/types.js";
 import {
   chargingLimit,
@@ -10,16 +9,10 @@ import type { CommandOptions } from "../../vehicle/vehicleController.js";
 import {
   ServiceBinding,
   patchChargingStatus,
+  type VehicleCommand,
   type BindingContext,
   type ServiceType,
 } from "./common.js";
-
-/** A command with its label for the log and its expected state; shared by HomeKit and Matter. */
-export interface VehicleCommand {
-  label: string;
-  send: (client: SkodaApiClient) => Promise<void>;
-  options: CommandOptions;
-}
 
 export const START_CHARGING: VehicleCommand = {
   label: "Start charging",

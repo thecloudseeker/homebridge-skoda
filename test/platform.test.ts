@@ -7,7 +7,7 @@ import type {
 } from "homebridge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { matterUuids } from "../src/matter/matterVehicle.js";
-import type { MatterBridgeApi, MatterDevice } from "../src/matter/types.js";
+import type { MatterDevice } from "../src/matter/types.js";
 import { SkodaPlatform, setDisplayName } from "../src/platform.js";
 import {
   TEST_TOKEN,
@@ -327,6 +327,7 @@ describe("SkodaPlatform", () => {
 function fakeMatterApi() {
   return {
     uuid: hapNodejs.uuid,
+    status: { InvalidInState: Error, Failure: Error },
     deviceTypes: {
       ContactSensor: { name: "ContactSensor" },
       OnOffOutlet: { name: "OnOffOutlet" },
@@ -341,7 +342,7 @@ function fakeMatterApi() {
 function withMatter(api: API, matter: ReturnType<typeof fakeMatterApi>) {
   return Object.assign(api, {
     isMatterEnabled: () => true,
-    matter: matter as unknown as MatterBridgeApi,
+    matter: matter,
   });
 }
 
@@ -395,7 +396,7 @@ describe("SkodaPlatform with Matter", () => {
       withMatter(api, matter),
     );
     const cached: MatterDevice = {
-      UUID: matterUuids(matter as unknown as MatterBridgeApi, TEST_VIN)[0]!,
+      UUID: matterUuids(matter, TEST_VIN)[0]!,
       displayName: "Octi Doors",
       deviceType: { name: "ContactSensor" },
       serialNumber: "",
@@ -414,6 +415,93 @@ describe("SkodaPlatform with Matter", () => {
     shutdown();
   });
 
+  it("keeps the Matter devices of a vehicle with an invalid entry, unreachable", async () => {
+    const matter = fakeMatterApi();
+    const { api, launch, shutdown } = fakeApi();
+    const platform = new SkodaPlatform(
+      fakeLog(),
+      {
+        ...matterConfig,
+        vehicles: [{ name: "Octi", vin: TEST_VIN, token: "" }],
+      },
+      withMatter(api, matter),
+    );
+    platform.configureAccessory(
+      new hapNodejs.Accessory(
+        "Octi",
+        hap.uuid.generate(`@thecloudseeker/homebridge-skoda:${TEST_VIN}`),
+      ) as unknown as PlatformAccessory,
+    );
+    const uuids = matterUuids(matter, TEST_VIN);
+    // The last function is the charging outlet.
+    const outletUuid = uuids.at(-1)!;
+    platform.configureMatterAccessory({
+      UUID: outletUuid,
+      displayName: "Octi Charging",
+      deviceType: { name: "OnOffPlugInUnit" },
+      serialNumber: "",
+      manufacturer: "Škoda",
+      model: "MyŠkoda vehicle",
+      context: {},
+    } as MatterDevice);
+    launch();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(matter.unregisterPlatformAccessories).not.toHaveBeenCalled();
+    const [, , devices] = matter.registerPlatformAccessories.mock
+      .calls[0] as unknown as [string, string, MatterDevice[]];
+    expect(devices.map((device) => device.UUID)).toEqual([outletUuid]);
+    // The device type comes from the plugin, not the cache, and commands are refused.
+    expect(devices[0]?.deviceType).toEqual({ name: "OnOffOutlet" });
+    await expect(devices[0]?.handlers?.onOff?.on?.()).rejects.toThrow(
+      "config entry is invalid",
+    );
+    expect(matter.updateAccessoryState).toHaveBeenCalledWith(
+      outletUuid,
+      "bridgedDeviceBasicInformation",
+      { reachable: false },
+    );
+    shutdown();
+  });
+
+  it("keeps the Matter devices of an invalid entry without a cached HomeKit accessory", async () => {
+    const matter = fakeMatterApi();
+    const { api, launch, shutdown } = fakeApi();
+    const log = fakeLog();
+    const platform = new SkodaPlatform(
+      log,
+      {
+        ...matterConfig,
+        // Two invalid entries with the same VIN keep the devices only once.
+        vehicles: [
+          { name: "Octi", vin: TEST_VIN, token: "" },
+          { name: "Octi", vin: TEST_VIN, token: "" },
+        ],
+      },
+      withMatter(api, matter),
+    );
+    const outletUuid = matterUuids(matter, TEST_VIN).at(-1)!;
+    platform.configureMatterAccessory({
+      UUID: outletUuid,
+      displayName: "Octi Charging",
+      deviceType: { name: "OnOffPlugInUnit" },
+      serialNumber: "",
+      manufacturer: "Škoda",
+      model: "MyŠkoda vehicle",
+      context: {},
+    } as MatterDevice);
+    launch();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(matter.unregisterPlatformAccessories).not.toHaveBeenCalled();
+    expect(matter.registerPlatformAccessories).toHaveBeenCalledOnce();
+    expect(log.warn).toHaveBeenCalledWith(
+      "Keeping vehicle …9999 in Matter, unreachable until vehicles[0] is fixed",
+    );
+    expect(log.warn).not.toHaveBeenCalledWith(
+      expect.stringContaining("in HomeKit"),
+    );
+    shutdown();
+  });
+
   it("keeps cached Matter devices of a configured vehicle", async () => {
     const matter = fakeMatterApi();
     const { api, launch, shutdown } = fakeApi();
@@ -423,7 +511,7 @@ describe("SkodaPlatform with Matter", () => {
       withMatter(api, matter),
     );
     const cached: MatterDevice = {
-      UUID: matterUuids(matter as unknown as MatterBridgeApi, TEST_VIN)[0]!,
+      UUID: matterUuids(matter, TEST_VIN)[0]!,
       displayName: "Octi Doors",
       deviceType: { name: "ContactSensor" },
       serialNumber: "",

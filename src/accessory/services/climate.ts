@@ -11,7 +11,13 @@ import {
   isActiveVentilationOn,
   isAuxiliaryHeatingOn,
 } from "../../vehicle/mapping.js";
-import { ServiceBinding, debounce, pause, type ServiceType } from "./common.js";
+import {
+  ServiceBinding,
+  debounce,
+  pause,
+  type ServiceType,
+  type VehicleCommand,
+} from "./common.js";
 
 const SLIDER_DEBOUNCE_MS = 3000;
 /** Pause between stop and start when the temperature changes while running; undocumented by the API. */
@@ -168,18 +174,23 @@ export class ClimateBinding extends ServiceBinding {
   }
 
   private async start(): Promise<void> {
+    const { label, send, options } = this.startCommand();
+    await this.command(label, send, options);
+  }
+
+  private startCommand(): VehicleCommand {
     const celsius = this.targetCelsius(this.ctx.controller.snapshot?.vehicle);
     const { airConditioningWithoutExternalPower } = this.ctx.settings;
-    await this.command(
-      `Start air conditioning at ${celsius} °C`,
-      (client) =>
+    return {
+      label: `Start air conditioning at ${celsius} °C`,
+      send: (client) =>
         client.startAirConditioning({
           targetTemperature: { value: celsius, unit: "CELSIUS" },
           ...(airConditioningWithoutExternalPower === undefined
             ? {}
             : { airConditioningWithoutExternalPower }),
         }),
-      {
+      options: {
         operations: ["startAirConditioning"],
         optimistic: {
           part: "airConditioning",
@@ -193,7 +204,7 @@ export class ClimateBinding extends ServiceBinding {
           },
         },
       },
-    );
+    };
   }
 
   /** A new temperature only takes effect on a restart; while off it is kept for the next start. */
@@ -225,7 +236,11 @@ export class ClimateBinding extends ServiceBinding {
         );
         return;
       }
-      await this.start();
+      // Sent directly: the restart was accepted with fresh data, and the stop already went out. If
+      // the data turned stale during the pause, a blocked start would leave the air conditioning
+      // off and drop the new temperature.
+      const { label, send, options } = this.startCommand();
+      await this.ctx.controller.runCommand(label, send, options);
     } catch {
       // The vehicle keeps its own target; HomeKit shows that one again.
       this.pendingCelsius = undefined;

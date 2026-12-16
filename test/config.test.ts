@@ -281,11 +281,59 @@ describe("redaction", () => {
     );
   });
 
-  it("removes a short S-PIN only where it stands alone", () => {
-    expect(
-      redact("expires 2026-12-20T10:20:26Z, S-PIN 2026 rejected", ["2026"]),
-    ).toBe("expires 2026-12-20T10:20:26Z, S-PIN *** rejected");
-    expect(redact('{"spin":"2026"}', ["2026"])).toBe('{"spin":"***"}');
+  describe("a short S-PIN", () => {
+    const PIN = "1234";
+    /** Every printable ASCII character that is neither a letter nor a digit. */
+    const separators = Array.from({ length: 95 }, (_, i) =>
+      String.fromCharCode(32 + i),
+    ).filter((char) => !/[A-Za-z0-9]/.test(char));
+
+    it("is hidden next to any character that is not a letter or digit", () => {
+      for (const left of ["", ...separators]) {
+        for (const right of ["", ...separators]) {
+          // At the start or end of the message when the neighbor is empty.
+          const message = `${left}${PIN}${right}`;
+          expect(redact(message, [PIN]), message).toBe(`${left}***${right}`);
+        }
+      }
+    });
+
+    it("is hidden where another number could look like a time or date", () => {
+      for (const message of [
+        "1:1234",
+        "0:1234",
+        "12:1234",
+        "1234:00",
+        "2026-12-1234",
+        "1234-12-20",
+        "1234-12-20T10:20",
+        "1234.5",
+        "1234 1234",
+      ]) {
+        expect(redact(message, [PIN]), message).not.toContain(PIN);
+      }
+    });
+
+    it("is kept inside longer numbers and words, which are not the S-PIN", () => {
+      for (const message of ["12345", "01234", "a1234", "1234b", "x12341234"]) {
+        expect(redact(message, [PIN])).toBe(message);
+      }
+    });
+
+    it("is kept as the year of an ISO timestamp", () => {
+      expect(
+        redact("expires 2026-12-20T10:20:26.000Z, S-PIN 2026 rejected", [
+          "2026",
+        ]),
+      ).toBe("expires 2026-12-20T10:20:26.000Z, S-PIN *** rejected");
+      expect(redact("captured 2026-12-20T10:20:26Z", ["2026"])).toBe(
+        "captured 2026-12-20T10:20:26Z",
+      );
+    });
+
+    it("treats regular expression characters in a secret literally", () => {
+      expect(redact("pin a.b+ and axb+", ["a.b+"])).toBe("pin *** and axb+");
+    });
   });
 
   it("prefixes and scrubs vehicle log messages", () => {

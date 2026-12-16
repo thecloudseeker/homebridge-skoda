@@ -20,9 +20,9 @@ Each vehicle becomes one HomeKit accessory. A service is only created if it is e
 config **and** the vehicle reports that it supports it. For the controls, that is the list of
 remote operations the API reports for the vehicle. If two updates report a control as no longer
 supported, or the vehicle rejects a command as unsupported, the service is removed. A single odd
-update or an unreachable API never removes services. If a vehicle's entry in the config becomes invalid, for
-example while you replace its API key, the vehicle stays in HomeKit and shows "No Response" until
-the entry is fixed.
+update or an unreachable API never removes services. If a vehicle's entry in the config becomes
+invalid, for example while you replace its API key, the vehicle stays in HomeKit and shows "No
+Response" until the entry is fixed.
 
 | HomeKit service                                                  | Shows                                                                      | Controls                                       | Default |
 | ---------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------- | ------- |
@@ -199,8 +199,9 @@ The plugin is built around that limit:
   new report.
 - **When the budget is used up**, commands are rejected ("No Response" in the Home app) instead of
   being sent, and polling waits until requests are available again.
-- **Errors back off.** On `429` and `503` the plugin waits for `Retry-After`. On other server and
-  network errors it waits one polling interval, then doubles the wait up to 30 minutes.
+- **Errors back off.** On `429` and `503` the plugin waits for `Retry-After`, at most one hour. On
+  other server and network errors it waits one polling interval, then doubles the wait up to 30
+  minutes.
 
 Vehicles report their state on their own schedule, so data can be older than the polling interval
 suggests, and a command may take a minute or two to show up.
@@ -215,15 +216,18 @@ suggests, and a command may take a minute or two to show up.
 
 ## Troubleshooting
 
-| Log message                                            | Meaning                                                              |
-| ------------------------------------------------------ | -------------------------------------------------------------------- |
-| `The API key has expired`                              | Create or renew a key in the MyŠkoda app and update the config       |
-| `The API key does not cover this vehicle or operation` | The key was created for another vehicle, or the VIN is wrong         |
-| `No vehicle found for the configured VIN`              | Check the VIN                                                        |
-| `rate limit budget exhausted`                          | Too many commands in the last hour; try again later                  |
-| `the vehicle declined the request`                     | The vehicle refused for now (e.g. low 12 V battery); try again later |
-| `this function is currently disabled for the vehicle`  | Enable the service for the vehicle in the MyŠkoda app                |
-| `The vehicle does not support …`                       | The vehicle rejected the command; its control is removed             |
+| Log message                                                   | Meaning                                                                                          |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `The API key has expired`                                     | Create or renew a key in the MyŠkoda app and update the config                                   |
+| `The API key does not cover this vehicle or operation`        | The key was created for another vehicle, or the VIN is wrong                                     |
+| `No vehicle found for the configured VIN`                     | Check the VIN                                                                                    |
+| `rate limit budget exhausted`                                 | Too many commands in the last hour; try again later                                              |
+| `the vehicle declined the request`                            | The vehicle refused for now (e.g. low 12 V battery); try again later                             |
+| `this function is currently disabled for the vehicle`         | Enable the service for the vehicle in the MyŠkoda app                                            |
+| `The vehicle does not support …`                              | The vehicle rejected the command; its control is removed                                         |
+| `The MyŠkoda API returned no vehicle data`                    | Škoda has an outage; the plugin keeps polling and shows the last values                          |
+| `No current vehicle data; commands from HomeKit are not sent` | The last update is older than three polling intervals; commands work again after the next update |
+| `this bridge does not run Matter`                             | `matter` is on, but the bridge needs Homebridge 2 with Matter enabled                            |
 
 ## Development
 

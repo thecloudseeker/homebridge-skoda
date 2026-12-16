@@ -3,8 +3,8 @@ import { CONTACTS } from "../accessory/services/body.js";
 import {
   START_CHARGING,
   STOP_CHARGING,
-  type VehicleCommand,
 } from "../accessory/services/charging.js";
+import type { VehicleCommand } from "../accessory/services/common.js";
 import type { FeatureToggles, VehicleSettings } from "../config.js";
 import { PLATFORM_NAME, PLUGIN_NAME, PLUGIN_VERSION } from "../settings.js";
 import type { Logger } from "../util/logger.js";
@@ -352,4 +352,59 @@ export class MatterVehicle {
       );
     });
   }
+}
+
+/**
+ * For a vehicle that is kept but not updated, because its config entry is invalid: its cached
+ * Matter devices are registered again, so they stay on the bridge, but unreachable, and refuse
+ * commands, as the HomeKit accessory answers "No Response". Returns the UUIDs it keeps.
+ */
+export function keepMatterDevicesUnavailable(
+  matter: MatterBridgeApi,
+  vin: string,
+  cached: ReadonlyMap<string, MatterDevice>,
+  log: Logger,
+): string[] {
+  const refuse = () =>
+    Promise.reject(
+      new matter.status.InvalidInState("The vehicle's config entry is invalid"),
+    );
+  const devices = MATTER_FUNCTIONS.flatMap((fn) => {
+    const device = cached.get(matterUuid(matter, vin, fn.id));
+    if (!device) {
+      return [];
+    }
+    // The cache holds only the name of the device type, so it is taken from the function.
+    const kept: MatterDevice = {
+      ...device,
+      deviceType: fn.deviceType(matter),
+      handlers: fn.onOff
+        ? { onOff: { on: refuse, off: refuse, toggle: refuse } }
+        : undefined,
+    };
+    return [kept];
+  });
+  if (devices.length === 0) {
+    return [];
+  }
+  const keep = async () => {
+    await matter.registerPlatformAccessories(
+      PLUGIN_NAME,
+      PLATFORM_NAME,
+      devices,
+    );
+    for (const device of devices) {
+      await matter.updateAccessoryState(
+        device.UUID,
+        "bridgedDeviceBasicInformation",
+        { reachable: false },
+      );
+    }
+  };
+  keep().catch((error: unknown) => {
+    log.warn(
+      `Could not keep the Matter devices of vehicle ${maskVin(vin)}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  });
+  return devices.map((device) => device.UUID);
 }

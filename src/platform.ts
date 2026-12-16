@@ -16,7 +16,10 @@ import {
   VehicleAccessory,
   markUnavailable,
 } from "./accessory/vehicleAccessory.js";
-import { MatterVehicle, matterUuids } from "./matter/matterVehicle.js";
+import {
+  MatterVehicle,
+  keepMatterDevicesUnavailable,
+} from "./matter/matterVehicle.js";
 import type { MatterBridgeApi, MatterDevice } from "./matter/types.js";
 import { PLATFORM_NAME, PLUGIN_NAME, PLUGIN_VERSION } from "./settings.js";
 import { createVehicleLogger, type Logger } from "./util/logger.js";
@@ -166,8 +169,8 @@ export class SkodaPlatform implements DynamicPlatformPlugin {
 
   /**
    * An entry that cannot be used, e.g. with an empty API key while the key is being replaced,
-   * still names its vehicle. Its cached accessory stays registered, so HomeKit keeps the rooms,
-   * names and automations, and answers "No Response" until the entry is fixed.
+   * still names its vehicle. Its cached HomeKit accessory and Matter devices stay registered, so
+   * rooms, names and automations are kept, and they show as unreachable until the entry is fixed.
    */
   private keepCachedVehicle(
     raw: unknown,
@@ -179,20 +182,36 @@ export class SkodaPlatform implements DynamicPlatformPlugin {
       return;
     }
     const uuid = this.api.hap.uuid.generate(`${PLUGIN_NAME}:${vin}`);
+    // A valid entry, or an earlier invalid one, with the same VIN already handles the vehicle.
+    if (activeUuids.has(uuid)) {
+      return;
+    }
+    activeUuids.add(uuid);
+    // HomeKit and Matter are kept independently: either cache can hold the vehicle without the
+    // other, for example when the HomeKit accessory was removed in the Homebridge UI.
     const cached = this.cachedAccessories.get(uuid);
-    if (cached && !activeUuids.has(uuid)) {
-      activeUuids.add(uuid);
-      // Its Matter devices stay too; their last state is shown until the entry is fixed.
-      const matter = this.vehicleMatter;
-      if (matter) {
-        for (const matterUuid of matterUuids(matter, vin)) {
-          this.claimedMatterUuids.add(matterUuid);
-        }
-      }
+    if (cached) {
       markUnavailable(this.api.hap, cached);
       this.log.warn(
         `Keeping vehicle ${maskVin(vin)} in HomeKit, but not updating it until vehicles[${index}] is fixed`,
       );
+    }
+    const matter = this.vehicleMatter;
+    if (matter) {
+      const kept = keepMatterDevicesUnavailable(
+        matter,
+        vin,
+        this.cachedMatterAccessories,
+        this.log,
+      );
+      for (const matterUuid of kept) {
+        this.claimedMatterUuids.add(matterUuid);
+      }
+      if (kept.length > 0) {
+        this.log.warn(
+          `Keeping vehicle ${maskVin(vin)} in Matter, unreachable until vehicles[${index}] is fixed`,
+        );
+      }
     }
   }
 

@@ -24,6 +24,13 @@ type HapStatus = ConstructorParameters<HAP["HapStatusError"]>[0];
 export const SERVICE_COMMUNICATION_FAILURE = -70402 as HapStatus;
 type CharacteristicType = Parameters<Service["updateCharacteristic"]>[0];
 
+/** A command with its label for the log and its expected state; shared by HomeKit and Matter. */
+export interface VehicleCommand {
+  label: string;
+  send: (client: SkodaApiClient) => Promise<void>;
+  options: CommandOptions;
+}
+
 export interface BindingContext {
   hap: HAP;
   accessory: PlatformAccessory;
