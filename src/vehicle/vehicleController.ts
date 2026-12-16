@@ -13,7 +13,11 @@ import {
   describeConfigError,
   formatDelay,
 } from "./messages.js";
-import { mergeSnapshot, type VehicleSnapshot } from "./snapshot.js";
+import {
+  hasVehicleData,
+  mergeSnapshot,
+  type VehicleSnapshot,
+} from "./snapshot.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -56,6 +60,8 @@ export class VehicleController {
   private readonly intervalMs: number;
   private pollTimer: NodeJS.Timeout | undefined;
   private staleTimer: NodeJS.Timeout | undefined;
+  /** When a response last carried vehicle data; the stale check counts from here. */
+  private lastDataAt: number | undefined;
   private inFlight: Promise<void> | undefined;
   private failures = 0;
   private lastErrorKey: string | undefined;
@@ -78,7 +84,8 @@ export class VehicleController {
   isStale(now = Date.now()): boolean {
     return (
       !this.current ||
-      now - this.current.fetchedAt > STALE_AFTER_INTERVALS * this.intervalMs
+      this.lastDataAt === undefined ||
+      now - this.lastDataAt > STALE_AFTER_INTERVALS * this.intervalMs
     );
   }
 
@@ -202,13 +209,27 @@ export class VehicleController {
       const reported = describeReport(response.vehicle);
       this.reported = mergeSnapshot(this.reported, response, Date.now());
       this.current = this.expected.apply(this.reported);
+      const notices = (response.errors ?? []).map((error) => error.type);
+      if (!hasVehicleData(response)) {
+        // The request worked, so no backoff, but the data does not count as fresh.
+        this.logOnce("no-data", () => {
+          this.options.log.warn(
+            "The MyŠkoda API returned no vehicle data (every part is temporarily unavailable); keeping the last values",
+          );
+        });
+        this.options.log.debug(
+          `Vehicle data unavailable (notices: ${notices.join(", ")})`,
+        );
+        this.schedule(this.intervalMs);
+        return;
+      }
+      this.lastDataAt = this.current.fetchedAt;
       if (this.failures > 0 || this.lastErrorKey) {
         this.options.log.info("Connection to the MyŠkoda API restored");
       }
       this.failures = 0;
       this.lastErrorKey = undefined;
       this.blockedCommandLogged = false;
-      const notices = (response.errors ?? []).map((error) => error.type);
       this.options.log.debug(
         `Vehicle data updated (notices: ${notices.join(", ") || "none"})`,
       );
@@ -216,9 +237,10 @@ export class VehicleController {
       this.schedule(this.intervalMs);
     } catch (error) {
       this.handlePollError(error);
+    } finally {
+      this.armStaleTimer();
+      this.emit();
     }
-    this.armStaleTimer();
-    this.emit();
   }
 
   private handlePollError(error: unknown): void {
@@ -300,11 +322,11 @@ export class VehicleController {
   /** Emits once more when the data turns stale, so StatusFault flips even without a poll. */
   private armStaleTimer(): void {
     clearTimeout(this.staleTimer);
-    if (this.stopped || !this.current || this.isStale()) {
+    if (this.stopped || this.lastDataAt === undefined || this.isStale()) {
       return;
     }
     const staleAt =
-      this.current.fetchedAt + STALE_AFTER_INTERVALS * this.intervalMs + 1;
+      this.lastDataAt + STALE_AFTER_INTERVALS * this.intervalMs + 1;
     this.staleTimer = setTimeout(() => {
       this.emit();
     }, staleAt - Date.now());

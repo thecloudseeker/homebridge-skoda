@@ -247,6 +247,68 @@ describe("VehicleController polling", () => {
   });
 });
 
+/** A response during a MyŠkoda outage: no vehicle data, every part `*_UNAVAILABLE`. */
+const outageResponse = () =>
+  mockResponse({
+    body: {
+      vehicle: {},
+      errors: [
+        "VEHICLE_STATUS",
+        "FUEL_STATUS",
+        "ODOMETER",
+        "PARKING_POSITION",
+        "AIR_CONDITIONING",
+        "CHARGING",
+        "OPERATIONS",
+      ].map((part) => ({ type: `${part}_UNAVAILABLE` })),
+    },
+  });
+
+describe("VehicleController during an outage", () => {
+  it("keeps the last values, polls without backoff and turns stale", async () => {
+    const fetch = routedFetch([
+      mockResponse({ body: loadFixture("enyaq") }),
+      ...Array.from({ length: 4 }, outageResponse),
+    ]);
+    const { controller, log } = setup(fetch);
+    controller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(15 * MINUTE);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(controller.isStale()).toBe(false);
+    expect(controller.snapshot?.vehicle.charging?.status?.state).toBe(
+      "CHARGING",
+    );
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(controller.isStale()).toBe(true);
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.warn).toHaveBeenCalledWith(
+      expect.stringContaining("no vehicle data"),
+    );
+
+    // The fifth poll is an outage response too, the sixth carries data again.
+    await vi.advanceTimersByTimeAsync(9 * MINUTE);
+    expect(fetch).toHaveBeenCalledTimes(6);
+    expect(controller.isStale()).toBe(false);
+    expect(log.info).toHaveBeenCalledWith(
+      "Connection to the MyŠkoda API restored",
+    );
+    controller.stop();
+  });
+
+  it("stays stale after a restart until a response carries data", async () => {
+    const fetch = routedFetch([outageResponse()]);
+    const { controller } = setup(fetch);
+    controller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(controller.snapshot).toBeDefined();
+    expect(controller.isStale()).toBe(true);
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(controller.isStale()).toBe(false);
+    controller.stop();
+  });
+});
+
 describe("VehicleController commands", () => {
   it("keeps the optimistic state until the vehicle reports again, without an extra request", async () => {
     const fetch = routedFetch([
@@ -342,6 +404,8 @@ describe("VehicleController commands", () => {
     expect(state()).toBe("CHARGING");
     await vi.advanceTimersByTimeAsync(10 * MINUTE);
     expect(state()).toBe("CHARGING");
+    // Only one part is missing, so the data still counts as fresh.
+    expect(controller.isStale()).toBe(false);
     controller.stop();
   });
 

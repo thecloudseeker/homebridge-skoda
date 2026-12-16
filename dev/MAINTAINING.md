@@ -28,14 +28,17 @@ When something is relevant:
 
 ### Last check
 
-2026-11-20:
+2026-12-16:
 
-- API contract 1.1.0, unchanged (no diff to dev/api/openapi.json). The write-only property `tings`
-  on `Charging` and `ChargingProfile` is still there and still looks like a generator artifact.
-- skoda-public-api still v1.4.0. Merged #42 (response headers and problem details kept on errors,
-  fixes #41). Open: #44 (set charge mode, update charging profiles), #43 (request to Škoda for
-  inside and outside temperature), #39 (one-day Citigo outage on 2026-11-05, every part
-  `*_UNAVAILABLE`), #36, #37.
-- Home Assistant requires `skoda-public-api==1.4.0`. Merged: charge limit number (#190966), binary
-  sensors for charging cable, air conditioning and auxiliary heating (#190215), reauthentication
-  (#189826). Open: climate entity (#191817), vehicle image (#189866).
+- API contract 1.3.0 (from 1.1.0), saved to dev/api/openapi.json. 1.2.0: charging state
+  `CHARGING_ERROR` with `chargingErrorReason`, and `vehicleDependentParameters` on each operation;
+  auxiliary heating with an unlisted `targetTemperature` or `startMode` is now rejected with 422
+  (the plugin sends neither). 1.3.0: `requiresSpin` on each operation, and `setChargingCurrent`
+  (`PUT /charging/current`). The write-only property `tings` is still there.
+- skoda-public-api v1.6.0. Merged: set charge mode and update charging profiles (#44), API 1.2.0
+  (#49), charging current (#52), `requiresSpin` (#54), rate limit headers in the debug log (#46).
+  Open: #57 (setting the charging current does not work on Enyaq and Elroq), #45 (lock, honk and
+  flash), #43, #55.
+- Home Assistant requires `skoda-public-api==1.6.0`. Merged: climate entity (#191817), moving
+  binary sensor (#195648), charging error state (#195979). Open: charging current (#197239),
+  auxiliary heating (#197382), state classes (#198556).

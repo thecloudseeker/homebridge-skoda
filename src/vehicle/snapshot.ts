@@ -63,6 +63,19 @@ export function mergeSnapshot(
   return { vehicle, errors, fetchedAt: now };
 }
 
+/**
+ * Whether the response carries any part of the vehicle data. During a MyŠkoda outage every
+ * requested part comes back as `*_UNAVAILABLE`, and the request succeeds without any data.
+ */
+export function hasVehicleData(response: VehicleResponse): boolean {
+  return (
+    PART_KEYS.some((key) => response.vehicle[key] !== undefined) ||
+    !(response.errors ?? []).some((error) =>
+      error.type.endsWith("_UNAVAILABLE"),
+    )
+  );
+}
+
 /** `true` when the part is present, `false` when the API reports it unsupported, otherwise unknown. */
 export function partSupport(
   snapshot: VehicleSnapshot,

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1
+
+- **Fixed:** during a MyŠkoda outage the API answers with every part temporarily unavailable. That counted as a successful update, so the controls never showed "No Response", however long the outage lasted. Such a response now leaves the data stale after three polling intervals, as a failed update does, but the plugin keeps polling at the normal interval. The log says once that the API returned no vehicle data.
+- **Fixed:** a charging error (API 1.2.0, for example when the charging station switches off a phase) left the charging outlet on its last state, which could still be _on_. It now shows _off_ with the cable plugged in. The debug log names the cause of the error.
+- API types updated to contract 1.3.0.
+
 ## 0.5.0
 
 - **Charge limit switches** replace the charge limit lightbulb: one switch per limit, by default 80, 90 and 100 % (`chargingLimits`, 50–100 in steps of 10), named "Charge Limit 80" and so on. Turning one on sets that limit and turns the others off. As a lightbulb, the limit was changed by scenes and "all lights" commands, for example to 50 % when the room lights were dimmed.

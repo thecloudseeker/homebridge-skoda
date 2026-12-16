@@ -85,6 +85,7 @@ describe("charging outlet mapping", () => {
     ["READY_FOR_CHARGING", false],
     ["CONNECT_CABLE", false],
     ["CHARGING_INTERRUPTED", false],
+    ["CHARGING_ERROR", false],
     ["SOMETHING_NEW", undefined],
     [undefined, undefined],
   ])("state %s → charging %s", (state, expected) => {
@@ -110,6 +111,9 @@ describe("charging outlet mapping", () => {
       false,
     );
     expect(isPlugConnected(withCharging({ state: "READY_FOR_CHARGING" }))).toBe(
+      true,
+    );
+    expect(isPlugConnected(withCharging({ state: "CHARGING_ERROR" }))).toBe(
       true,
     );
     // Omitted state never means disconnected.

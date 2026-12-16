@@ -13,6 +13,8 @@ const NOT_CHARGING_STATES = new Set([
   "READY_FOR_CHARGING",
   "DISCHARGING",
   "CHARGING_INTERRUPTED",
+  // Since API 1.2.0: a charging error while the cable is still plugged in.
+  "CHARGING_ERROR",
 ]);
 
 export function stateOfCharge(vehicle: Vehicle): number | undefined {
@@ -290,6 +292,7 @@ export function describeReport(vehicle: Vehicle): string {
     [
       part("charging", {
         state: charging?.status?.state,
+        error: charging?.status?.chargingErrorReason,
         cable: charging?.status?.plugConnectionState,
         plugLock: charging?.status?.plugLockState,
         limit: charging?.settings?.targetStateOfChargeInPercent,

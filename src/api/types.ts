@@ -1,5 +1,5 @@
 /**
- * Types for the MyŠkoda Public API (contract 1.1.0), derived from the official OpenAPI document at
+ * Types for the MyŠkoda Public API (contract 1.3.0), derived from the official OpenAPI document at
  * https://public.api.connect.skoda-auto.cz/v3/api-docs.
  *
  * Enum-like string fields are typed as open unions: the API states that new values may be added
@@ -120,6 +120,7 @@ export type ChargingState = Open<
   | "READY_FOR_CHARGING"
   | "DISCHARGING"
   | "CHARGING_INTERRUPTED"
+  | "CHARGING_ERROR"
 >;
 
 export interface BatteryStatus {
@@ -133,6 +134,8 @@ export interface ChargingStatus {
   remainingTimeToFullyChargedInMinutes?: number;
   fullyChargedAt?: string;
   state?: ChargingState;
+  /** Cause of a charging error; only present with the `CHARGING_ERROR` state. */
+  chargingErrorReason?: string;
   chargeType?: Open<"AC" | "DC" | "OFF">;
   plugConnectionState?: Open<"CONNECTED" | "DISCONNECTED">;
   plugLockState?: Open<"LOCKED" | "UNLOCKED">;
@@ -160,6 +163,7 @@ export interface Charging {
 export type OperationName = Open<
   | "startCharging"
   | "stopCharging"
+  | "setChargingCurrent"
   | "setChargingLimit"
   | "setChargeMode"
   | "updateChargingProfile"
@@ -171,8 +175,24 @@ export type OperationName = Open<
   | "stopActiveVentilation"
 >;
 
+/** A request body field of an operation that only some vehicles support. */
+export interface VehicleDependentParameter {
+  name: Open<
+    | "targetTemperature"
+    | "startMode"
+    | "chargingCurrent"
+    | "maxChargingCurrentAmpere"
+  >;
+}
+
 export interface VehicleOperation {
   name: OperationName;
+  /**
+   * Required by the contract since 1.2.0 and 1.3.0; kept optional so that a missing value means
+   * "unknown" like everywhere else.
+   */
+  vehicleDependentParameters?: VehicleDependentParameter[];
+  requiresSpin?: boolean;
 }
 
 export interface Vehicle {
@@ -230,6 +250,12 @@ export interface StartAuxiliaryHeatingConfiguration {
   targetTemperature?: TargetTemperature;
   durationInSeconds?: number;
   startMode?: "HEATING" | "VENTILATION";
+}
+
+/** Send exactly one field, the one `setChargingCurrent` lists in `vehicleDependentParameters`. */
+export interface ChargingCurrent {
+  chargingCurrent?: Open<"REDUCED" | "MAXIMUM">;
+  maxChargingCurrentAmpere?: number;
 }
 
 /** RFC 9457 problem details. */

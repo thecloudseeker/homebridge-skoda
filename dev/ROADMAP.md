@@ -22,39 +22,37 @@ Each release lists the questions that have to be answered before or during its w
   create the automation with any outlet in the Home app. If it does offer one, the "Plugged In"
   sensor is optional.
 
-## 0.5.1: Stale data during an outage
-
-- **Count a response with every part unavailable as a failed update.** During a Škoda outage
-  every requested part comes back as `*_UNAVAILABLE` (skoda-public-api #39). Today that counts as
-  a successful update, so the controls never show "No Response". Count it as failed for stale
-  data, but do not back off, because the request itself worked.
-
 ## 0.6.0: Matter
 
 Homebridge 2 registers Matter accessories through a separate API (`api.matter`) with explicit
-device types; HomeKit services are not converted automatically. Register Matter accessories only
-when `api.isMatterEnabled()` is true, next to the HomeKit accessory.
+device types; HomeKit services are not converted automatically. Matter is opt-in: a new setting
+`matter` (off by default), so Apple Home users who pair both bridges do not see the vehicle twice.
+Register Matter accessories only when the setting is on and `api.isMatterEnabled()` is true, next
+to the HomeKit accessory.
 
-| Service                                              | Matter device type                    | Fit                                                                     |
-| ---------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------- |
-| Contact sensors (body, lights, plug, heating)        | Contact Sensor                        | Clean                                                                   |
-| Lock (read-only)                                     | Door Lock                             | Check whether a read-only lock is possible                              |
-| "Home"                                               | Occupancy Sensor                      | Clean                                                                   |
-| Charging                                             | On/Off Plug-in Unit (`OnOffOutlet`)   | Clean                                                                   |
-| Air conditioning                                     | Thermostat (heating and cooling)      | Mostly: there is no cabin temperature, and the mode is always automatic |
-| Ventilation, auxiliary heating, charge limit presets | open (see below)                      | Matter's _On/Off Switch_ is a controller, not a switchable device       |
-| Battery, fuel level                                  | _Power Source_ cluster on the vehicle | No standalone device type                                               |
-| State of charge and fuel level as humidity sensors   | Humidity Sensor                       | Works, but shows as humidity; probably keep HomeKit-only                |
+| Service                                            | Matter device type                    | Fit                                                                     |
+| -------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------- |
+| Contact sensors (body, lights, plug, heating)      | Contact Sensor                        | Clean                                                                   |
+| Lock (read-only)                                   | Door Lock                             | Check whether a read-only lock is possible                              |
+| "Home"                                             | Occupancy Sensor                      | Check: Homebridge 2.4 lists no such device type (see below)             |
+| Charging                                           | On/Off Plug-in Unit (`OnOffOutlet`)   | Clean                                                                   |
+| Air conditioning                                   | Thermostat (heating and cooling)      | Mostly: there is no cabin temperature, and the mode is always automatic |
+| Ventilation                                        | Fan (on and off only)                 | Clean                                                                   |
+| Auxiliary heating, charge limit presets            | On/Off Plug-in Unit (`OnOffOutlet`)   | Shows as an outlet; Matter's _On/Off Switch_ is a controller            |
+| Battery, fuel level                                | _Power Source_ cluster on the vehicle | No standalone device type                                               |
+| State of charge and fuel level as humidity sensors | Humidity Sensor                       | Works, but shows as humidity; probably keep HomeKit-only                |
 
 - **Matter spike** for the clean mappings: contact sensors, "Home", charging and the thermostat.
 - **Battery and fuel level** through the _Power Source_ cluster.
-- **Decide the switches** (ventilation, auxiliary heating, charge limit presets) once the
-  question below is answered.
+- **Ventilation as a fan, auxiliary heating and the charge limit presets as outlets.** Homebridge
+  2.4 maps `OnOffSwitch` to the _On/Off Light Switch_, a controller, so the only plain switchable
+  device type is the outlet.
 
 Open questions:
 
-- **Which Matter device type fits a function you can switch, like ventilation or a charge limit
-  preset?** Answer: Homebridge's Matter documentation and a test with the Home app.
+- **How does the "Home" sensor appear?** Homebridge 2.4 lists no Occupancy Sensor device type.
+  Answer: check whether a Motion Sensor (it uses the _Occupancy Sensing_ cluster) shows sensibly
+  in the Home app and Google Home.
 
 ## 0.7.0: Command queue
 

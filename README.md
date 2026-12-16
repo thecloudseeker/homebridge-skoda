@@ -92,7 +92,8 @@ and flashing, waking the vehicle up, cabin temperature, and push updates.
   next update succeeds. The same applies after a restart until the first update succeeds: usually
   a few seconds, but as long as the API cannot be reached, or the API key is invalid. The Home app
   never shows an old state of a control as current, and the log says once why commands are not
-  sent.
+  sent. A response without any vehicle data, as during a MyŠkoda outage when every part is
+  temporarily unavailable, does not count as a successful update.
 
 ## Requirements
 
