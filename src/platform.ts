@@ -16,6 +16,8 @@ import {
   VehicleAccessory,
   markUnavailable,
 } from "./accessory/vehicleAccessory.js";
+import { MatterVehicle, matterUuids } from "./matter/matterVehicle.js";
+import type { MatterBridgeApi, MatterDevice } from "./matter/types.js";
 import { PLATFORM_NAME, PLUGIN_NAME, PLUGIN_VERSION } from "./settings.js";
 import { createVehicleLogger, type Logger } from "./util/logger.js";
 import { maskVin } from "./util/redact.js";
@@ -24,6 +26,11 @@ import { VehicleController } from "./vehicle/vehicleController.js";
 export class SkodaPlatform implements DynamicPlatformPlugin {
   private readonly cachedAccessories = new Map<string, PlatformAccessory>();
   private readonly controllers: VehicleController[] = [];
+  private readonly cachedMatterAccessories = new Map<string, MatterDevice>();
+  /** Matter devices that a configured vehicle keeps; other cached ones are removed. */
+  private readonly claimedMatterUuids = new Set<string>();
+  /** The Matter API for the vehicles: only when the setting `matter` is on and the bridge runs Matter. */
+  private vehicleMatter: MatterBridgeApi | undefined;
 
   constructor(
     private readonly log: Logging,
@@ -44,7 +51,33 @@ export class SkodaPlatform implements DynamicPlatformPlugin {
     this.cachedAccessories.set(accessory.UUID, accessory);
   }
 
+  /** Homebridge hands over the whole cached accessory; its handler types are wider than ours. */
+  configureMatterAccessory(accessory: { UUID: string }): void {
+    this.cachedMatterAccessories.set(accessory.UUID, accessory as MatterDevice);
+  }
+
+  /** The Matter API when the bridge runs Matter (Homebridge 2); Homebridge 1.8 has none. */
+  private bridgeMatter(): MatterBridgeApi | undefined {
+    // Typed by hand: Homebridge 1.8 has neither of the two.
+    const api = this.api as unknown as {
+      isMatterEnabled?: () => boolean;
+      matter?: MatterBridgeApi;
+    };
+    const enabled =
+      typeof api.isMatterEnabled === "function" && api.isMatterEnabled();
+    return enabled ? api.matter : undefined;
+  }
+
   private setUpVehicles(): void {
+    const matter = this.bridgeMatter();
+    if (this.config.matter === true && !matter) {
+      this.log.warn(
+        "Matter is turned on in the settings, but this bridge does not run Matter. It needs " +
+          "Homebridge 2 with Matter enabled for the bridge.",
+      );
+    }
+    // With the setting off, no vehicle claims a Matter device, so cached ones are removed below.
+    this.vehicleMatter = this.config.matter === true ? matter : undefined;
     const rawVehicles: unknown[] = Array.isArray(this.config.vehicles)
       ? (this.config.vehicles as unknown[])
       : [];
@@ -92,6 +125,28 @@ export class SkodaPlatform implements DynamicPlatformPlugin {
         ]);
       }
     }
+    this.removeUnclaimedMatterAccessories(matter);
+  }
+
+  private removeUnclaimedMatterAccessories(
+    matter: MatterBridgeApi | undefined,
+  ): void {
+    const unclaimed = [...this.cachedMatterAccessories.values()].filter(
+      (accessory) => !this.claimedMatterUuids.has(accessory.UUID),
+    );
+    if (!matter || unclaimed.length === 0) {
+      return;
+    }
+    for (const accessory of unclaimed) {
+      this.log.info(`Removing "${accessory.displayName}" from Matter`);
+    }
+    matter
+      .unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, unclaimed)
+      .catch((error: unknown) => {
+        this.log.warn(
+          `Could not remove devices from Matter: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
   }
 
   /**
@@ -112,6 +167,13 @@ export class SkodaPlatform implements DynamicPlatformPlugin {
     const cached = this.cachedAccessories.get(uuid);
     if (cached && !activeUuids.has(uuid)) {
       activeUuids.add(uuid);
+      // Its Matter devices stay too; their last state is shown until the entry is fixed.
+      const matter = this.vehicleMatter;
+      if (matter) {
+        for (const matterUuid of matterUuids(matter, vin)) {
+          this.claimedMatterUuids.add(matterUuid);
+        }
+      }
       markUnavailable(this.api.hap, cached);
       this.log.warn(
         `Keeping vehicle ${maskVin(vin)} in HomeKit, but not updating it until vehicles[${index}] is fixed`,
@@ -138,6 +200,7 @@ export class SkodaPlatform implements DynamicPlatformPlugin {
     uuid: string,
     log: Logger,
   ): void {
+    const matter = this.vehicleMatter;
     const cached = this.cachedAccessories.get(uuid);
     const accessory =
       cached ?? new this.api.platformAccessory(settings.name, uuid);
@@ -175,6 +238,19 @@ export class SkodaPlatform implements DynamicPlatformPlugin {
         }
       },
     });
+
+    if (matter) {
+      const matterVehicle = new MatterVehicle({
+        matter,
+        controller,
+        settings,
+        log,
+        cached: new Set(this.cachedMatterAccessories.keys()),
+      });
+      for (const matterUuid of matterVehicle.claimed) {
+        this.claimedMatterUuids.add(matterUuid);
+      }
+    }
 
     if (!cached) {
       // A new vehicle is published once the first poll has created its services. Services added

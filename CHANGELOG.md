@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0-beta.1
+
+- **Matter (beta):** with Homebridge 2 and Matter enabled for the bridge, the new setting `matter` (off by default) also publishes the vehicle over Matter, for example for Google Home, Alexa or SmartThings. This first beta covers the contact sensors and charging as an outlet that starts and stops charging; each is a device of its own. While the data is stale, the devices show as unreachable and commands are refused. Turning the setting off removes the devices from Matter on the next start. In Apple Home you do not need it.
+
 ## 0.5.1
 
 - **Fixed:** during a MyŠkoda outage the API answers with every part temporarily unavailable. That counted as a successful update, so the controls never showed "No Response", however long the outage lasted. Such a response now leaves the data stale after three polling intervals, as a failed update does, but the plugin keeps polling at the normal interval. The log says once that the API returned no vehicle data.

@@ -6,6 +6,8 @@ import type {
   PlatformConfig,
 } from "homebridge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { matterUuids } from "../src/matter/matterVehicle.js";
+import type { MatterBridgeApi, MatterDevice } from "../src/matter/types.js";
 import { SkodaPlatform, setDisplayName } from "../src/platform.js";
 import {
   TEST_TOKEN,
@@ -254,6 +256,121 @@ describe("SkodaPlatform", () => {
     expect(api.unregisterPlatformAccessories).not.toHaveBeenCalled();
     // The services added to the cached vehicle are saved to the accessory cache.
     expect(update).toHaveBeenCalledOnce();
+    shutdown();
+  });
+});
+
+/** `api.matter` on a bridge that runs Matter, recording registrations. */
+function fakeMatterApi() {
+  return {
+    uuid: hapNodejs.uuid,
+    deviceTypes: {
+      ContactSensor: { name: "ContactSensor" },
+      OnOffOutlet: { name: "OnOffOutlet" },
+    },
+    registerPlatformAccessories: vi.fn(() => Promise.resolve()),
+    unregisterPlatformAccessories: vi.fn(() => Promise.resolve()),
+    updateAccessoryState: vi.fn(() => Promise.resolve()),
+  };
+}
+
+function withMatter(api: API, matter: ReturnType<typeof fakeMatterApi>) {
+  return Object.assign(api, {
+    isMatterEnabled: () => true,
+    matter: matter as unknown as MatterBridgeApi,
+  });
+}
+
+const matterConfig = { ...config, matter: true } as unknown as PlatformConfig;
+
+describe("SkodaPlatform with Matter", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(mockResponse({ body: loadFixture("gasoline-live") })),
+      ),
+    );
+  });
+
+  it("publishes Matter devices only with the setting on", async () => {
+    const matter = fakeMatterApi();
+    const { api, launch, shutdown } = fakeApi();
+    new SkodaPlatform(fakeLog(), config, withMatter(api, matter));
+    launch();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(matter.registerPlatformAccessories).not.toHaveBeenCalled();
+    shutdown();
+
+    const second = fakeApi();
+    new SkodaPlatform(fakeLog(), matterConfig, withMatter(second.api, matter));
+    second.launch();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(matter.registerPlatformAccessories).toHaveBeenCalled();
+    second.shutdown();
+  });
+
+  it("explains when the bridge does not run Matter", async () => {
+    const log = fakeLog();
+    const { api, launch, shutdown } = fakeApi();
+    new SkodaPlatform(log, matterConfig, api);
+    launch();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(log.warn).toHaveBeenCalledWith(
+      expect.stringContaining("does not run Matter"),
+    );
+    shutdown();
+  });
+
+  it("removes cached Matter devices when the setting is turned off", async () => {
+    const matter = fakeMatterApi();
+    const { api, launch, shutdown } = fakeApi();
+    const platform = new SkodaPlatform(
+      fakeLog(),
+      config,
+      withMatter(api, matter),
+    );
+    const cached: MatterDevice = {
+      UUID: matterUuids(matter as unknown as MatterBridgeApi, TEST_VIN)[0]!,
+      displayName: "Octi Doors",
+      deviceType: { name: "ContactSensor" },
+      serialNumber: "",
+      manufacturer: "Škoda",
+      model: "MyŠkoda vehicle",
+      context: {},
+    };
+    platform.configureMatterAccessory(cached);
+    launch();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(matter.unregisterPlatformAccessories).toHaveBeenCalledWith(
+      expect.any(String),
+      "Skoda",
+      [cached],
+    );
+    shutdown();
+  });
+
+  it("keeps cached Matter devices of a configured vehicle", async () => {
+    const matter = fakeMatterApi();
+    const { api, launch, shutdown } = fakeApi();
+    const platform = new SkodaPlatform(
+      fakeLog(),
+      matterConfig,
+      withMatter(api, matter),
+    );
+    const cached: MatterDevice = {
+      UUID: matterUuids(matter as unknown as MatterBridgeApi, TEST_VIN)[0]!,
+      displayName: "Octi Doors",
+      deviceType: { name: "ContactSensor" },
+      serialNumber: "",
+      manufacturer: "Škoda",
+      model: "MyŠkoda vehicle",
+      context: {},
+    };
+    platform.configureMatterAccessory(cached);
+    launch();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(matter.unregisterPlatformAccessories).not.toHaveBeenCalled();
     shutdown();
   });
 });

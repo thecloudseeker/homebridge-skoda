@@ -24,6 +24,12 @@ Each release lists the questions that have to be answered before or during its w
 
 ## 0.6.0: Matter
 
+In beta (see the [changelog](../CHANGELOG.md)). 0.6.0-beta.1 is the spike: the setting, the
+contact sensors and charging, each as a Matter device of its own, unreachable while the data is
+stale. Matter has no grouping like an accessory with several services; a composed device with
+parts cannot gain or lose a part without being registered again, so separate devices fit
+functions that come and go.
+
 Homebridge 2 registers Matter accessories through a separate API (`api.matter`) with explicit
 device types; HomeKit services are not converted automatically. Matter is opt-in: a new setting
 `matter` (off by default), so Apple Home users who pair both bridges do not see the vehicle twice.
@@ -42,7 +48,9 @@ to the HomeKit accessory.
 | Battery, fuel level                                | _Power Source_ cluster on the vehicle | No standalone device type                                               |
 | State of charge and fuel level as humidity sensors | Humidity Sensor                       | Works, but shows as humidity; probably keep HomeKit-only                |
 
-- **Matter spike** for the clean mappings: contact sensors, "Home", charging and the thermostat.
+- **Matter spike** (0.6.0-beta.1): contact sensors and charging.
+- **Thermostat** for the air conditioning, with the restart on a temperature change.
+- **Lock** (read-only) and the "Home" and "Plugged In" sensors.
 - **Battery and fuel level** through the _Power Source_ cluster.
 - **Ventilation as a fan, auxiliary heating and the charge limit presets as outlets.** Homebridge
   2.4 maps `OnOffSwitch` to the _On/Off Light Switch_, a controller, so the only plain switchable
@@ -50,6 +58,13 @@ to the HomeKit accessory.
 
 Open questions:
 
+- **Do controllers show the beta devices as expected?** Answer: pair the bridge with the Home app
+  and Google Home; check the names, that a contact shows as closed, that the outlet starts and
+  stops charging, and that the devices turn unreachable while the data is stale
+  (`bridgedDeviceBasicInformation.reachable`, set through `updateAccessoryState`).
+- **Do cached devices keep their pairing after a restart?** Homebridge keeps the endpoint of a
+  cached device when it is registered again with the same device type. Answer: restart the bridge
+  and check that rooms and automations stay.
 - **How does the "Home" sensor appear?** Homebridge 2.4 lists no Occupancy Sensor device type.
   Answer: check whether a Motion Sensor (it uses the _Occupancy Sensing_ cluster) shows sensibly
   in the Home app and Google Home.

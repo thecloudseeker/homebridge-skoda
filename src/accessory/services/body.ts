@@ -15,7 +15,7 @@ import {
   type ServiceType,
 } from "./common.js";
 
-type ContactFeature = Extract<
+export type ContactFeature = Extract<
   keyof FeatureToggles,
   | "doors"
   | "windows"
@@ -27,7 +27,7 @@ type ContactFeature = Extract<
   | "plugLock"
 >;
 
-interface ContactDefinition {
+export interface ContactDefinition {
   feature: ContactFeature;
   displayName: string;
   /** `true` means "contact not detected": open, unlocked for the lock sensors, on otherwise. */
@@ -37,7 +37,7 @@ interface ContactDefinition {
 const negate = (value: boolean | undefined) =>
   value === undefined ? undefined : !value;
 
-const CONTACTS: readonly ContactDefinition[] = [
+export const CONTACTS: readonly ContactDefinition[] = [
   {
     feature: "doors",
     displayName: "Doors",

@@ -1,4 +1,5 @@
 import type { CharacteristicValue, Service } from "homebridge";
+import type { SkodaApiClient } from "../../api/client.js";
 import type { Vehicle } from "../../api/types.js";
 import {
   chargingLimit,
@@ -13,6 +14,44 @@ import {
   type ServiceType,
 } from "./common.js";
 
+/** A command with its label for the log and its expected state; shared by HomeKit and Matter. */
+export interface VehicleCommand {
+  label: string;
+  send: (client: SkodaApiClient) => Promise<void>;
+  options: CommandOptions;
+}
+
+export const START_CHARGING: VehicleCommand = {
+  label: "Start charging",
+  send: (client) => client.startCharging(),
+  options: {
+    operations: ["startCharging"],
+    optimistic: {
+      part: "charging",
+      apply: (vehicle) => {
+        patchChargingStatus(vehicle, { state: "CHARGING" });
+      },
+    },
+  },
+};
+
+export const STOP_CHARGING: VehicleCommand = {
+  label: "Stop charging",
+  send: (client) => client.stopCharging(),
+  options: {
+    operations: ["stopCharging"],
+    optimistic: {
+      part: "charging",
+      apply: (vehicle) => {
+        patchChargingStatus(vehicle, {
+          state: "READY_FOR_CHARGING",
+          chargePowerInKw: 0,
+        });
+      },
+    },
+  },
+};
+
 /** Outlet: On starts and stops charging, OutletInUse shows whether the cable is plugged in. */
 export class ChargingBinding extends ServiceBinding {
   readonly feature = "charging";
@@ -24,38 +63,9 @@ export class ChargingBinding extends ServiceBinding {
     service
       .getCharacteristic(this.ctx.hap.Characteristic.On)
       .onSet(async (value: CharacteristicValue) => {
-        if (value === true) {
-          await this.command(
-            "Start charging",
-            (client) => client.startCharging(),
-            {
-              operations: ["startCharging"],
-              optimistic: {
-                part: "charging",
-                apply: (vehicle) => {
-                  patchChargingStatus(vehicle, { state: "CHARGING" });
-                },
-              },
-            },
-          );
-        } else {
-          await this.command(
-            "Stop charging",
-            (client) => client.stopCharging(),
-            {
-              operations: ["stopCharging"],
-              optimistic: {
-                part: "charging",
-                apply: (vehicle) => {
-                  patchChargingStatus(vehicle, {
-                    state: "READY_FOR_CHARGING",
-                    chargePowerInKw: 0,
-                  });
-                },
-              },
-            },
-          );
-        }
+        const { label, send, options } =
+          value === true ? START_CHARGING : STOP_CHARGING;
+        await this.command(label, send, options);
       });
   }
 

@@ -95,6 +95,19 @@ and flashing, waking the vehicle up, cabin temperature, and push updates.
   sent. A response without any vehicle data, as during a MyŠkoda outage when every part is
   temporarily unavailable, does not count as a successful update.
 
+### Matter (beta)
+
+With Homebridge 2 and Matter enabled for the bridge, the plugin can also publish the vehicle over
+Matter, for example for Google Home, Alexa or SmartThings. Turn on `matter` in the settings. In
+Apple Home you do not need it: pairing both the HomeKit and the Matter bridge shows the vehicle
+twice.
+
+So far Matter gets the contact sensors (doors, windows, trunk, bonnet, sunroof, lights, window
+heating, plug lock) and charging as an outlet that starts and stops charging. Each is a device of
+its own, named after the vehicle, for example "Enyaq Doors". The other functions follow in later
+versions. While the data is stale, the devices show as unreachable and commands are refused.
+Turning `matter` off removes the devices from Matter on the next start.
+
 ## Requirements
 
 - A connected Škoda vehicle and a MyŠkoda account
@@ -166,6 +179,7 @@ The easiest way is the Homebridge UI. In `config.json` it looks like this:
 | `auxiliaryHeatingDurationMinutes` | –                       | Auxiliary heating run time; unset keeps the vehicle setting                                                                                                                                                                                                                        |
 | `chargingLimits`                  | `[80, 90, 100]`         | Charging limits (%) that get a switch, 50–100 in steps of 10                                                                                                                                                                                                                       |
 | `features.*`                      | see table above         | `battery`, `stateOfChargeSensor`, `fuelLevel`, `fuelLevelSensor`, `charging`, `chargingLimitPresets`, `climate`, `auxiliaryHeating`, `activeVentilation`, `presence`, `doors`, `windows`, `trunk`, `bonnet`, `sunroof`, `lock`, `lights`, `windowHeating`, `plugLock`, `pluggedIn` |
+| `matter` (top level, beta)        | `false`                 | Also publish the vehicles over Matter (Homebridge 2 with Matter enabled for the bridge), see above                                                                                                                                                                                 |
 
 ## Rate limit
 
